@@ -1,19 +1,19 @@
-# SeedSigner OS — SeedSigner XBT (BLAKE2b) build (unofficial)
+# SeedSigner OS — SeedSigner BTC (XBT) build (unofficial)
 
-**Unofficial. Not affiliated with, reviewed by or endorsed by the SeedSigner project.** This branch (`xbt`) is upstream SeedSigner OS `v0.8.7`, unchanged except for this note and two pinned build tools (see below). The changes are in the app the OS boots: **SeedSigner XBT (BLAKE2b)**, an unofficial version of SeedSigner with support for XBT (BLAKE2b), [Kilombino/seedsigner](https://github.com/Kilombino/seedsigner), branch `xbt`. It adds **XBT mode**, which signs with sighash `0x21` for the Bitcoin BLAKE2b chain, **JoinMarket fidelity-bond spending** and **input-amount verification**. Its README explains them.
+**Unofficial. Not affiliated with, reviewed by or endorsed by the SeedSigner project.** This branch (`xbt`) is upstream SeedSigner OS `0.8.8`, unchanged except for this note. The changes are in the app the OS boots: **SeedSigner BTC (XBT)**, an unofficial version of SeedSigner with support for Bitcoin (BLAKE2b), [Kilombino/seedsigner](https://github.com/Kilombino/seedsigner), branch `xbt`. It adds **XBT mode**, which signs with sighash `0x21` for Bitcoin BLAKE2b, **JoinMarket fidelity-bond spending** and **saving the signed PSBT to a microSD card**. Its README explains them.
 
 **Untested on real hardware by us.** Use a seed with no real funds first.
 
 ## Rebuild a release image and compare
 
-Same procedure as upstream's [reproducible build](docs/building.md), pointed at the SeedSigner XBT (BLAKE2b) tag:
+Same procedure as upstream's [reproducible build](docs/building.md), pointed at the SeedSigner BTC (XBT) tag:
 
 ```
 git clone https://github.com/Kilombino/seedsigner-os.git && cd seedsigner-os
 git checkout xbt && git submodule update --init --depth 1
 export BOARD_TYPE=pi0        # or pi02w, pi2, pi4
-SS_ARGS="--$BOARD_TYPE --app-repo=https://github.com/Kilombino/seedsigner.git --app-branch=v0.8.7-xbt1" docker compose up --force-recreate --build
-sha256sum images/seedsigner_os.v0.8.7-xbt1.$BOARD_TYPE.img
+SS_ARGS="--$BOARD_TYPE --app-repo=https://github.com/Kilombino/seedsigner.git --app-branch=v0.8.8-xbt1" docker compose up --force-recreate --build
+sha256sum images/seedsigner_os.v0.8.8-xbt1.$BOARD_TYPE.img
 ```
 
 Compare the hash with `SHA256SUMS` in the [release](https://github.com/Kilombino/seedsigner/releases). Then check that file's signature with the project's key, [`seedsigner-xbt_pubkey.asc`](https://github.com/Kilombino/seedsigner/blob/xbt/seedsigner-xbt_pubkey.asc), fingerprint `DF04 5303 59B6 BDC8 2E05  66D7 3C2B C6F7 4555 C3D1`:
@@ -23,7 +23,7 @@ gpg --import seedsigner-xbt_pubkey.asc
 gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
-The same procedure, with `--app-branch=0.8.7` and no `--app-repo`, reproduces upstream's published 0.8.7 pi0 image byte for byte (`67f005c7…`, checked October 2026). That only works because `opt/build.sh` here pins `babel==2.18.0` and `fonttools==4.63.0`. Upstream installs whatever is newest, and with fonttools 4.67.0 the subset NotoSans JP/KR/SC fonts, and so the image hash, come out different, with nothing else changed.
+Since 0.8.8 upstream pins and hash-locks the build tools itself (babel, fonttools), so the pins this branch carried for 0.8.7 are gone.
 
 ---
 

@@ -47,15 +47,12 @@ compile_translations_and_fonts() {
 
   ss_translations_repo="./src/seedsigner/resources/seedsigner-translations"
 
-  # install depedencies for babel and fonttools(pyftsubset)
-  # Pinned (XBT fork build). Unpinned, pip takes the latest fonttools, whose
-  # pyftsubset output changes between releases: built in October 2026 with
-  # fonttools 4.67.0, upstream 0.8.7's pi0 image differed from the published one
-  # only in the subset NotoSansJP/KR/SC fonts. fonttools 4.63.0 (the release
-  # current when 0.8.7 was published) reproduces those fonts byte for byte.
-  pip install babel==2.18.0 || exit
-  pip install fonttools==4.63.0 || exit
-  pip install -e . || exit
+  # install pinned, hash-locked dependencies: babel + setuptools come from the
+  # app repo's own l10n requirements; fonttools (pyftsubset) is a build-only
+  # addition pinned in this repo (see requirements-l10n-build.txt).
+  # --require-hashes fails the build if either file regresses to unhashed pins.
+  pip install --require-hashes -r l10n/requirements-l10n.txt || exit
+  pip install --require-hashes -r "${cur_dir}/requirements-l10n-build.txt" || exit
 
   # remove any existing binary mo files if they exist
   rm -rf ${ss_translations_repo}/l10n/**/**/*.mo
@@ -97,6 +94,37 @@ compile_translations_and_fonts() {
 
 }
 
+write_version_json() {
+  # Writes ${rootfs_overlay}/opt/src/seedsigner/version.json, which SeedSigner OS reads
+  # at runtime. A missing or incomplete file makes the app raise at the splash screen,
+  # so failures here are fatal.
+  # Must run while .git/ and tools/ are still present (delete_unnecessary_files drops them).
+  app_dir="${rootfs_overlay}/opt"
+
+  if [ -f "${app_dir}/src/seedsigner/version.json" ]; then
+    # Already written: either by an earlier build_image call (--all) or by the caller.
+    echo "version.json already present, leaving as-is"
+    cat "${app_dir}/src/seedsigner/version.json"
+    return
+  fi
+
+  if [ ! -f "${app_dir}/tools/write_versionfile.py" ]; then
+    echo "ERROR: ${app_dir}/tools/write_versionfile.py not found; cannot write version.json" >&2
+    exit 1
+  fi
+
+  # In CI the overlay is a bind-mounted host checkout owned by a different uid than the
+  # root user in this container. git refuses such repos ("dubious ownership") and
+  # version.py silently discards the error, yielding a version.json that bricks boot.
+  git config --global --add safe.directory "$(cd "${app_dir}" && pwd)"
+
+  # PYTHONPATH=src is enough; write_versionfile.py's imports are stdlib-only.
+  export SEEDSIGNER_OS_BUILDER=1
+  # -B (PYTHONDONTWRITEBYTECODE) is required for reproducible builds. Without it CPython
+  # caches that import chain as timestamp-invalidated __pycache__/*.pyc 
+  (cd "${app_dir}" && PYTHONPATH=src python3 -B tools/write_versionfile.py) || exit
+}
+
 download_app_repo() {
   # remove previous opt seedsigner app repo code if it already exists
   rm -fr ${rootfs_overlay}/opt/
@@ -117,8 +145,12 @@ download_app_repo() {
   fi
 
   compile_translations_and_fonts
+}
 
-  # Delete unnecessary files to save space
+delete_unnecessary_files() {
+  # Delete unnecessary files to save space. Runs independently of download_app_repo so
+  # that --skip-repo builds (CI, which populates rootfs-overlay/opt itself) are trimmed
+  # too. Must run after write_version_json, which needs .git/ and tools/.
   # folders
   rm -rf ${rootfs_overlay}/opt/.github
   rm -rf ${rootfs_overlay}/opt/docker
@@ -126,7 +158,11 @@ download_app_repo() {
   rm -rf ${rootfs_overlay}/opt/enclosures
   rm -rf ${rootfs_overlay}/opt/l10n
   rm -rf ${rootfs_overlay}/opt/seedsigner-screenshots
+  rm -rf ${rootfs_overlay}/opt/src/seedsigner.egg-info
   rm -rf ${rootfs_overlay}/opt/src/seedsigner/resources/seedsigner-translations/.git*
+  rm -rf ${rootfs_overlay}/opt/src/seedsigner/resources/seedsigner-translations/.tx
+  rm -rf ${rootfs_overlay}/opt/src/seedsigner/resources/seedsigner-translations/docs
+  rm -rf ${rootfs_overlay}/opt/src/seedsigner/resources/seedsigner-translations/tools
   rm -rf ${rootfs_overlay}/opt/tests
   rm -rf ${rootfs_overlay}/opt/tools
   # files
@@ -138,6 +174,7 @@ download_app_repo() {
   rm -rf ${rootfs_overlay}/opt/README.md
   rm -rf ${rootfs_overlay}/opt/requirements-raspi.txt
   rm -rf ${rootfs_overlay}/opt/requirements.txt
+  rm -rf ${rootfs_overlay}/opt/SECURITY.md
   rm -rf ${rootfs_overlay}/opt/seedsigner_pubkey.gpg
   rm -rf ${rootfs_overlay}/opt/setup.*
 
@@ -175,6 +212,11 @@ build_image() {
   if [ "${3}" != "skip-repo" ]; then
     download_app_repo
   fi
+
+  # Both run unconditionally so --skip-repo builds get the same treatment. Order
+  # matters: write_version_json needs the .git/ and tools/ that the other removes.
+  write_version_json
+  delete_unnecessary_files
 
   # Setup external tree
   #make BR2_EXTERNAL="../${config_dir}/" O="${build_dir}" -C ./buildroot/ #2> /dev/null > /dev/null
